@@ -21,6 +21,12 @@ func RegisterDashboardRoutes(rg *gin.RouterGroup) {
 		dashboard.PUT("/:id", UpdateDashboard)
 		dashboard.DELETE("/:id", DeleteDashboard)
 		dashboard.PUT("/:id/share", ShareDashboard)
+		// 看板订阅
+		dashboard.GET("/:id/subscriptions", ListDashboardSubscriptions)
+		dashboard.POST("/:id/subscriptions", CreateDashboardSubscription)
+		dashboard.PUT("/:id/subscriptions/:subId", UpdateDashboardSubscription)
+		dashboard.DELETE("/:id/subscriptions/:subId", DeleteDashboardSubscription)
+		dashboard.POST("/:id/subscriptions/:subId/trigger", TriggerDashboardSubscription)
 	}
 }
 
@@ -156,9 +162,12 @@ func GetDashboard(c *gin.Context) {
 	}
 
 	if !canAccessDashboard(&dashboard, userID, userName) {
+		recordAudit(c, "dashboard.view", "dashboard", dashboard.ID.String(), dashboard.Name, AuditStatusError, "无访问权限")
 		c.JSON(http.StatusForbidden, gin.H{"error": "无权限访问此看板", "name": dashboard.Name})
 		return
 	}
+
+	recordAudit(c, "dashboard.view", "dashboard", dashboard.ID.String(), dashboard.Name, AuditStatusSuccess, "")
 
 	c.JSON(http.StatusOK, dashboard)
 }
@@ -268,6 +277,9 @@ func DeleteDashboard(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": result.Error.Error()})
 		return
 	}
+
+	// 看板删除后清理其订阅，避免调度器对已删除看板反复推送失败
+	database.DB.Where("dashboard_id = ?", id).Delete(&models.DashboardSubscription{})
 
 	c.JSON(http.StatusOK, gin.H{"success": true})
 }

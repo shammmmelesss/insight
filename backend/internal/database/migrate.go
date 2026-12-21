@@ -21,6 +21,8 @@ func AutoMigrate() error {
 		&models.Monitor{},
 		&models.MonitorRecord{},
 		&models.QueryHistory{},
+		&models.AuditLog{},
+		&models.DashboardSubscription{},
 	); err != nil {
 		return fmt.Errorf("auto migrate models: %w", err)
 	}

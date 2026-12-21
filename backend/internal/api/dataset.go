@@ -750,6 +750,8 @@ func PreviewDataset(c *gin.Context) {
 				return
 			}
 			execPreviewQuery(c, database.ClickHouseDB, req.SQL)
+			recordAudit(c, "dataset.query", "dataset", req.DatasetId, ds.Name,
+				auditStatusFromHTTP(c.Writer.Status()), "preview")
 			return
 		}
 	}
@@ -781,6 +783,8 @@ func PreviewDataset(c *gin.Context) {
 		return
 	}
 	execPreviewQuery(c, db, req.SQL)
+	recordAudit(c, "dataset.query", "data-source", req.DataSourceId, dataSource.Name,
+		auditStatusFromHTTP(c.Writer.Status()), "preview")
 }
 
 func execPreviewQuery(c *gin.Context, db *sql.DB, querySQL string) {

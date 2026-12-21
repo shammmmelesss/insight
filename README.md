@@ -231,6 +231,7 @@ tail -f /home/ubuntu/vite.log             # 前端日志
 | `CLICKHOUSE_USER` | default | ClickHouse 用户 |
 | `CLICKHOUSE_PASSWORD` | （空） | ClickHouse 密码 |
 | `CLICKHOUSE_DB` | insight | ClickHouse 数据库名 |
+| `INSIGHT_PUBLIC_BASE_URL` | http://localhost:3000 | 看板订阅推送里深链的基地址，如 `https://insight.example.com` |
 
 > 环境变量优先级高于 `config.yml`。生产环境通过环境变量指向远程 ClickHouse 集群，本地开发使用 Docker 内的本地 ClickHouse（见下文「ClickHouse 环境」）。
 

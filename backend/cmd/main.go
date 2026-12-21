@@ -48,6 +48,10 @@ func main() {
 	api.StartMonitorScheduler()
 	log.Println("Monitor scheduler started")
 
+	// 看板订阅调度（复用飞书通道，无外部依赖）
+	api.StartDashboardSubscriptionScheduler()
+	log.Println("Dashboard subscription scheduler started")
+
 	// 自动迁移数据库模型
 	if err := database.AutoMigrate(); err != nil {
 		log.Fatalf("Failed to auto migrate: %v", err)

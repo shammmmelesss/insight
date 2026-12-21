@@ -412,6 +412,77 @@ export interface DashboardDetailResponse {
   layout: DashboardLayoutItem[];
 }
 
+/** 看板订阅推送频率 */
+export type SubscriptionFrequency = 'daily' | 'weekly' | 'monthly';
+
+/** 看板订阅接收人（飞书 open_id） */
+export interface SubscriptionReceiver {
+  openId: string;
+  name: string;
+}
+
+/** 看板订阅指标摘要条目：推送时汇总该图表结果集的第一个数值列 */
+export interface SubscriptionMetric {
+  chartId: string;
+  /** 展示名，为空时使用图表名 */
+  label?: string;
+}
+
+/** 看板订阅 */
+export interface DashboardSubscription {
+  id: string;
+  workspaceId: string;
+  dashboardId: string;
+  name: string;
+  enabled: boolean;
+  frequency: SubscriptionFrequency;
+  /** 推送时间 "HH:mm"（Asia/Shanghai） */
+  scheduleTime: string;
+  /** 0=周日…6=周六，仅 weekly 生效 */
+  weekday?: number | null;
+  /** 1-31，仅 monthly 生效 */
+  day?: number | null;
+  receivers: SubscriptionReceiver[];
+  metricSummary: SubscriptionMetric[];
+  /** 最近一次推送时间 */
+  lastSentAt?: string | null;
+  /** 最近一次推送状态：success / failed */
+  lastStatus?: string;
+  lastError?: string;
+  createdBy?: string;
+  createdByName?: string;
+  updatedBy?: string;
+  updatedByName?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** 创建/更新看板订阅请求 */
+export interface DashboardSubscriptionRequest {
+  name?: string;
+  enabled?: boolean;
+  frequency: SubscriptionFrequency;
+  scheduleTime: string;
+  weekday?: number;
+  day?: number;
+  receivers: SubscriptionReceiver[];
+  metricSummary?: SubscriptionMetric[];
+}
+
+/** 看板订阅列表响应 */
+export interface DashboardSubscriptionListResponse {
+  items: DashboardSubscription[];
+  total: number;
+}
+
+/** 看板订阅立即推送响应 */
+export interface DashboardSubscriptionTriggerResponse {
+  success: boolean;
+  title: string;
+  lines: string[];
+  notifyErrors: string[];
+}
+
 // ==================== 首页模块 ====================
 
 /** 最近更新的数据集 */
@@ -542,6 +613,46 @@ export interface MonitorRecord {
   createdAt: string;
   updatedAt: string;
 }
+
+// ==================== 审计日志模块 ====================
+
+/** 审计行为状态 */
+export type AuditStatus = 'success' | 'error';
+
+/** 审计日志条目 */
+export interface AuditLog {
+  id: string;
+  workspaceId: string;
+  userId: string;
+  userName: string;
+  /** 行为标识，如 dataset.query / chart.query / dashboard.view / datasource.update */
+  action: string;
+  /** 资源类型：dataset / chart / dashboard / data-source */
+  resourceType: string;
+  resourceId: string;
+  resourceName: string;
+  status: AuditStatus;
+  detail: string;
+  clientIp: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** 审计日志查询参数 */
+export interface AuditLogQueryParams extends PaginationParams {
+  action?: string;
+  resourceType?: string;
+  resourceId?: string;
+  userId?: string;
+  status?: AuditStatus;
+  /** 起始时间，RFC3339 或 YYYY-MM-DD */
+  startTime?: string;
+  /** 结束时间，RFC3339 或 YYYY-MM-DD */
+  endTime?: string;
+}
+
+/** 审计日志列表响应 */
+export type AuditLogListResponse = PaginationResult<AuditLog>;
 
 // ==================== 通用响应 ====================
 

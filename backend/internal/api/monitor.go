@@ -281,20 +281,41 @@ func TriggerMonitor(c *gin.Context) {
 		return
 	}
 
-	whereClause := ""
-	if monitor.WhereClause != "" {
-		whereClause = " WHERE " + monitor.WhereClause
-	}
-
 	dim := monitor.DimensionField
 	// 校验分组维度字段名，防止反引号注入
 	if dim != "" && !isSafeColumnName(dim) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "非法的维度字段名: " + dim})
 		return
 	}
+
+	// 直连数据源需要提前加载，以便确定 WHERE 条件的占位符风格（PostgreSQL 用 $1）
+	isExtract := dataset.Type == models.DatasetTypeExtract
+	var dataSource models.DataSource
+	if !isExtract {
+		if err := database.DB.First(&dataSource, "id = ?", dataset.DataSourceID).Error; err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "数据源不存在"})
+			return
+		}
+	}
+	dialect := whereDialectQuestion
+	if !isExtract && isPostgresFamily(dataSource.Type) {
+		dialect = whereDialectDollar
+	}
+
+	// 告警 WHERE 条件解析为结构化条件后参数化拼装，消除注入面
+	whereFragment, whereArgs, whereErr := buildMonitorWhere(monitor.WhereClause, dialect)
+	if whereErr != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "筛选条件格式错误: " + whereErr.Error()})
+		return
+	}
+	whereClause := ""
+	if whereFragment != "" {
+		whereClause = " WHERE " + whereFragment
+	}
+
 	var querySQL string
 	var db *sql.DB
-	if dataset.Type == models.DatasetTypeExtract {
+	if isExtract {
 		if database.ClickHouseDB == nil {
 			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "ClickHouse 未连接"})
 			return
@@ -310,11 +331,6 @@ func TriggerMonitor(c *gin.Context) {
 				aggExpr, ckTable, whereClause, aggExpr, monitor.TriggerOperator, threshold)
 		}
 	} else {
-		var dataSource models.DataSource
-		if err := database.DB.First(&dataSource, "id = ?", dataset.DataSourceID).Error; err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "数据源不存在"})
-			return
-		}
 		var dbConn *sql.DB
 		dbConn, err = connectToDataSource(dataSource)
 		if err != nil {
@@ -336,11 +352,11 @@ func TriggerMonitor(c *gin.Context) {
 		db = dbConn
 	}
 
-	if dataset.Type == models.DatasetTypeExtract {
+	if isExtract {
 		db = database.ClickHouseDB
 	}
 
-	rows, queryErr := db.Query(querySQL)
+	rows, queryErr := db.Query(querySQL, whereArgs...)
 	if queryErr != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询失败: " + queryErr.Error()})
 		return
@@ -548,16 +564,37 @@ func runMonitor(monitor models.Monitor) error {
 		return fmt.Errorf("阈值格式错误: %w", err)
 	}
 
-	whereClause := ""
-	if monitor.WhereClause != "" {
-		whereClause = " WHERE " + monitor.WhereClause
+	dim := monitor.DimensionField
+	if dim != "" && !isSafeColumnName(dim) {
+		return fmt.Errorf("非法的维度字段名: %s", dim)
 	}
 
-	dim := monitor.DimensionField
+	// 直连数据源需要提前加载，以便确定 WHERE 条件的占位符风格（PostgreSQL 用 $1）
+	isExtract := dataset.Type == models.DatasetTypeExtract
+	var dataSource models.DataSource
+	if !isExtract {
+		if err := database.DB.First(&dataSource, "id = ?", dataset.DataSourceID).Error; err != nil {
+			return fmt.Errorf("数据源不存在: %w", err)
+		}
+	}
+	dialect := whereDialectQuestion
+	if !isExtract && isPostgresFamily(dataSource.Type) {
+		dialect = whereDialectDollar
+	}
+
+	whereFragment, whereArgs, whereErr := buildMonitorWhere(monitor.WhereClause, dialect)
+	if whereErr != nil {
+		return fmt.Errorf("筛选条件格式错误: %w", whereErr)
+	}
+	whereClause := ""
+	if whereFragment != "" {
+		whereClause = " WHERE " + whereFragment
+	}
+
 	var querySQL string
 	var db *sql.DB
 
-	if dataset.Type == models.DatasetTypeExtract {
+	if isExtract {
 		if database.ClickHouseDB == nil {
 			return fmt.Errorf("ClickHouse 未连接")
 		}
@@ -573,10 +610,6 @@ func runMonitor(monitor models.Monitor) error {
 		}
 		db = database.ClickHouseDB
 	} else {
-		var dataSource models.DataSource
-		if err := database.DB.First(&dataSource, "id = ?", dataset.DataSourceID).Error; err != nil {
-			return fmt.Errorf("数据源不存在: %w", err)
-		}
 		dbConn, err := connectToDataSource(dataSource)
 		if err != nil {
 			return fmt.Errorf("连接数据源失败: %w", err)
@@ -596,7 +629,7 @@ func runMonitor(monitor models.Monitor) error {
 		db = dbConn
 	}
 
-	rows, queryErr := db.Query(querySQL)
+	rows, queryErr := db.Query(querySQL, whereArgs...)
 	if queryErr != nil {
 		return fmt.Errorf("查询失败: %w", queryErr)
 	}

@@ -30,5 +30,7 @@ func RegisterRoutes(r *gin.Engine) {
 		RegisterHomeRoutes(api)
 		// SQL查询历史记录路由
 		RegisterQueryHistoryRoutes(api)
+		// 审计日志查询路由
+		RegisterAuditLogRoutes(api)
 	}
 }

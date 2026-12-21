@@ -157,6 +157,7 @@ func CreateDataSource(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusCreated, dataSourceResponse(dataSource))
+	recordAudit(c, "datasource.create", "data-source", dataSource.ID.String(), dataSource.Name, AuditStatusSuccess, "")
 }
 
 // GetDataSource 获取数据源详情
@@ -232,6 +233,7 @@ func UpdateDataSource(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, dataSourceResponse(dataSource))
+	recordAudit(c, "datasource.update", "data-source", dataSource.ID.String(), dataSource.Name, AuditStatusSuccess, "")
 }
 
 // DeleteDataSource 删除数据源
@@ -252,6 +254,7 @@ func DeleteDataSource(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true})
+	recordAudit(c, "datasource.delete", "data-source", id, "", AuditStatusSuccess, "")
 }
 
 // TestDataSourceConnection 测试数据源连接

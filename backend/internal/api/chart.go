@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -398,9 +399,19 @@ func GetChartData(c *gin.Context) {
 		defer db.Close()
 	}
 
+	// 图表取数带 60s 死线，避免慢查询长时间占用连接与请求
+	ctx, cancel := context.WithTimeout(c.Request.Context(), chartQueryTimeout)
+	defer cancel()
+
 	var rows *sql.Rows
-	rows, err = db.Query(querySQL)
+	rows, err = queryWithTimeout(ctx, db, querySQL)
 	if err != nil {
+		if ctx.Err() == context.DeadlineExceeded {
+			recordAudit(c, "chart.query", "chart", chart.ID.String(), chart.Name, AuditStatusError, "查询超时")
+			c.JSON(http.StatusRequestTimeout, gin.H{"error": "图表查询超时（超过 60 秒），请优化数据集 SQL 或缩小筛选范围"})
+			return
+		}
+		recordAudit(c, "chart.query", "chart", chart.ID.String(), chart.Name, AuditStatusError, err.Error())
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "执行SQL失败: " + err.Error()})
 		return
 	}
@@ -454,9 +465,18 @@ func GetChartData(c *gin.Context) {
 	}
 
 	if err := rows.Err(); err != nil {
+		if ctx.Err() == context.DeadlineExceeded {
+			recordAudit(c, "chart.query", "chart", chart.ID.String(), chart.Name, AuditStatusError, "查询超时")
+			c.JSON(http.StatusRequestTimeout, gin.H{"error": "图表查询超时（超过 60 秒），请优化数据集 SQL 或缩小筛选范围"})
+			return
+		}
+		recordAudit(c, "chart.query", "chart", chart.ID.String(), chart.Name, AuditStatusError, err.Error())
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "处理查询结果失败: " + err.Error()})
 		return
 	}
+
+	recordAudit(c, "chart.query", "chart", chart.ID.String(), chart.Name, AuditStatusSuccess,
+		fmt.Sprintf("rows=%d", len(resultData)))
 
 	c.JSON(http.StatusOK, gin.H{
 		"chart": chart,
@@ -534,8 +554,18 @@ func PreviewChartData(c *gin.Context) {
 		defer db.Close()
 	}
 
-	rows, err := db.Query(querySQL)
+	// 预览取数同样加上 60s 死线
+	ctx, cancel := context.WithTimeout(c.Request.Context(), chartQueryTimeout)
+	defer cancel()
+
+	rows, err := queryWithTimeout(ctx, db, querySQL)
 	if err != nil {
+		if ctx.Err() == context.DeadlineExceeded {
+			recordAudit(c, "chart.preview", "chart", chart.ID.String(), chart.Name, AuditStatusError, "预览超时")
+			c.JSON(http.StatusRequestTimeout, gin.H{"error": "图表预览超时（超过 60 秒），请优化数据集 SQL 或缩小筛选范围"})
+			return
+		}
+		recordAudit(c, "chart.preview", "chart", chart.ID.String(), chart.Name, AuditStatusError, err.Error())
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "执行SQL失败: " + err.Error()})
 		return
 	}
@@ -589,11 +619,50 @@ func PreviewChartData(c *gin.Context) {
 	}
 
 	if err := rows.Err(); err != nil {
+		if ctx.Err() == context.DeadlineExceeded {
+			recordAudit(c, "chart.preview", "chart", chart.ID.String(), chart.Name, AuditStatusError, "预览超时")
+			c.JSON(http.StatusRequestTimeout, gin.H{"error": "图表预览超时（超过 60 秒），请优化数据集 SQL 或缩小筛选范围"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "处理查询结果失败: " + err.Error()})
 		return
 	}
 
+	recordAudit(c, "chart.preview", "chart", chart.ID.String(), chart.Name, AuditStatusSuccess,
+		fmt.Sprintf("rows=%d", len(resultData)))
+
 	c.JSON(http.StatusOK, gin.H{"data": resultData, "sql": querySQL})
+}
+
+// chartQueryTimeout 单个图表取数查询的死线。
+// 仅作用于图表取数请求本身：抽取/调度等长任务各自持有独立的 context，不受此限制。
+const chartQueryTimeout = 60 * time.Second
+
+// queryWithTimeout 执行查询并在 ctx 到期时立即返回错误。
+// 部分驱动（如 BigQuery job 轮询）不保证在 ctx 取消后立刻返回，
+// 这里用独立 goroutine 兜底，确保请求能按时拿到明确的超时错误；
+// 查询稍后返回的结果会被关闭回收，不会漏掉 Rows。
+func queryWithTimeout(ctx context.Context, db *sql.DB, query string, args ...interface{}) (*sql.Rows, error) {
+	type queryResult struct {
+		rows *sql.Rows
+		err  error
+	}
+	ch := make(chan queryResult, 1)
+	go func() {
+		rows, err := db.QueryContext(ctx, query, args...)
+		ch <- queryResult{rows: rows, err: err}
+	}()
+	select {
+	case r := <-ch:
+		return r.rows, r.err
+	case <-ctx.Done():
+		go func() {
+			if r, ok := <-ch; ok && r.rows != nil {
+				r.rows.Close()
+			}
+		}()
+		return nil, ctx.Err()
+	}
 }
 
 // dateRangeFilterValue 前端 DateRangeFilterPicker 保存的筛选值结构

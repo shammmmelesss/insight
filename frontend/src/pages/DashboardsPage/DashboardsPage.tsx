@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { Button, Card, Modal, Layout, Skeleton, Select, Tooltip, Dropdown, Popover, Avatar, Checkbox, Spin } from 'antd';
-import { EditOutlined, MenuUnfoldOutlined, EllipsisOutlined, CodeOutlined, InboxOutlined, PlusOutlined, CalendarOutlined, FilterOutlined, UserOutlined, LockOutlined } from '@ant-design/icons';
+import { EditOutlined, MenuUnfoldOutlined, EllipsisOutlined, CodeOutlined, InboxOutlined, PlusOutlined, CalendarOutlined, FilterOutlined, UserOutlined, LockOutlined, BellOutlined } from '@ant-design/icons';
 import { useNavigate, useParams } from 'react-router-dom';
 import axios from 'axios';
 import { fetchChartOptions } from '@/api/charts';
@@ -8,6 +8,7 @@ import { Dashboard, ChartOption, FilterField, DashboardLayoutItem } from '@share
 import DashboardList from '../../components/DashboardList/DashboardList';
 import ChartRenderer, { ChartRendererHandle } from '../../components/ChartRenderer';
 import RichTextView from '../../components/RichTextView';
+import DashboardSubscriptionDrawer from '../../components/DashboardSubscriptionDrawer/DashboardSubscriptionDrawer';
 import { dashboardCache } from '../../utils/dashboardCache';
 import DateRangeFilterPicker, { DateRangeFilterValue, DEFAULT_DATE_RANGE_VALUE, resolveDateRangeValue, resolvedRangeLabel} from '../../components/DateRangeFilterPicker/DateRangeFilterPicker';
 import { WorkUser, fetchAllWorkUsers } from '@/lib/workUser';
@@ -213,6 +214,8 @@ const DashboardsPage: React.FC = () => {
   const [chartSQLs, setChartSQLs] = useState<Record<string, string>>({});
   const [sqlModalVisible, setSqlModalVisible] = useState(false);
   const [currentSQLChartId, setCurrentSQLChartId] = useState('');
+  // 看板订阅抽屉
+  const [subscriptionOpen, setSubscriptionOpen] = useState(false);
   // openId -> 头像 URL 映射（用于展示创建人头像）
   const [userAvatarMap, setUserAvatarMap] = useState<Record<string, string>>({});
 
@@ -1015,6 +1018,22 @@ const DashboardsPage: React.FC = () => {
                   编辑
                 </Button>
               )}
+              <Dropdown
+                trigger={['click']}
+                placement="bottomRight"
+                menu={{
+                  items: [
+                    {
+                      key: 'subscription',
+                      icon: <BellOutlined />,
+                      label: '订阅',
+                      onClick: () => setSubscriptionOpen(true),
+                    },
+                  ],
+                }}
+              >
+                <Button size="small" icon={<EllipsisOutlined />}>更多</Button>
+              </Dropdown>
             </div>
           )}
         </div>
@@ -1378,6 +1397,13 @@ const DashboardsPage: React.FC = () => {
           {chartSQLs[currentSQLChartId] || '暂无SQL'}
         </pre>
       </Modal>
+
+      <DashboardSubscriptionDrawer
+        open={subscriptionOpen}
+        dashboard={selectedDashboard}
+        charts={charts}
+        onClose={() => setSubscriptionOpen(false)}
+      />
     </Layout>
   );
 };

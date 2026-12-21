@@ -412,6 +412,77 @@ export interface DashboardDetailResponse {
   layout: DashboardLayoutItem[];
 }
 
+// ==================== 看板订阅模块 ====================
+
+/** 订阅推送频率 */
+export type SubscriptionFrequency = 'daily' | 'weekly' | 'monthly';
+
+/** 订阅接收人（飞书用户） */
+export interface SubscriptionReceiver {
+  openId: string;
+  name: string;
+}
+
+/** 指标摘要条目，chartId 必须是看板布局内的图表 */
+export interface SubscriptionMetricSummary {
+  chartId: string;
+  label: string;
+}
+
+/** 看板订阅 */
+export interface DashboardSubscription {
+  id: string;
+  /** 所属看板ID，部分接口实现可能不返回 */
+  dashboardId?: string;
+  name: string;
+  enabled: boolean;
+  frequency: SubscriptionFrequency;
+  /** 推送时间，格式 "HH:mm" */
+  scheduleTime: string;
+  /** 每周几推送，0=周日 … 6=周六，仅 weekly 生效 */
+  weekday?: number;
+  /** 每月几号推送，1-31，仅 monthly 生效 */
+  day?: number;
+  receivers: SubscriptionReceiver[];
+  metricSummary: SubscriptionMetricSummary[];
+  /** 最近一次发送时间 */
+  lastSentAt?: string;
+  /** 最近一次发送状态，后端自定义取值（如 success / failed） */
+  lastStatus?: string;
+  /** 最近一次发送失败原因 */
+  lastError?: string;
+  createdBy?: string;
+  createdByName?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+/** 新建/更新订阅请求体 */
+export interface SubscriptionRequest {
+  name: string;
+  enabled: boolean;
+  frequency: SubscriptionFrequency;
+  scheduleTime: string;
+  weekday?: number;
+  day?: number;
+  receivers: SubscriptionReceiver[];
+  metricSummary: SubscriptionMetricSummary[];
+}
+
+/** 订阅列表响应 */
+export interface SubscriptionListResponse {
+  items: DashboardSubscription[];
+  total: number;
+}
+
+/** 立即发送订阅响应 */
+export interface SubscriptionTriggerResponse {
+  success: boolean;
+  title: string;
+  lines: string[];
+  notifyErrors: string[];
+}
+
 // ==================== 首页模块 ====================
 
 /** 最近更新的数据集 */

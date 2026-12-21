@@ -3,6 +3,8 @@ import { Button, Card, Modal, Layout, Skeleton, Select, Tooltip, Dropdown, Popov
 import { EditOutlined, MenuUnfoldOutlined, EllipsisOutlined, CodeOutlined, InboxOutlined, PlusOutlined, CalendarOutlined, FilterOutlined, UserOutlined, LockOutlined } from '@ant-design/icons';
 import { useNavigate, useParams } from 'react-router-dom';
 import axios from 'axios';
+import RGL, { WidthProvider } from 'react-grid-layout/legacy';
+import 'react-grid-layout/css/styles.css';
 import { fetchChartOptions } from '@/api/charts';
 import { Dashboard, ChartOption, FilterField, DashboardLayoutItem } from '@shared/api.interface';
 import DashboardList from '../../components/DashboardList/DashboardList';
@@ -13,6 +15,15 @@ import DateRangeFilterPicker, { DateRangeFilterValue, DEFAULT_DATE_RANGE_VALUE, 
 import { WorkUser, fetchAllWorkUsers } from '@/lib/workUser';
 import { canModifyRecord, displayCreator } from '../../utils/currentUser';
 import { isEmbedMode } from '../../utils/embed';
+import {
+  GRID_COLS,
+  GRID_ROW_HEIGHT,
+  GRID_MARGIN,
+  GRID_DEFAULT_H,
+  gridChartAreaHeight,
+  isTopTextItem,
+  toRGLLayout,
+} from '../../utils/dashboardGrid';
 
 // 解析看板的 sharedWith 字段（可能是 JSON 字符串或数组）
 const parseSharedWith = (raw: string | WorkUser[] | undefined): WorkUser[] => {
@@ -21,33 +32,36 @@ const parseSharedWith = (raw: string | WorkUser[] | undefined): WorkUser[] => {
   try { return JSON.parse(raw) || []; } catch { return []; }
 };
 
-const ROW_HEIGHT = 30;
-const GRID_MARGIN = 10;
-const DEFAULT_H = 10;
+// 窄屏下网格保留的最小画布宽度：不足时由 Content 横向滚动，避免图表被压扁/重叠
+const MIN_GRID_WIDTH = 720;
 
-// Mirror the formula used in DashboardEditPage
-const resolveH = (item: DashboardLayoutItem) =>
-  item.width <= 8 && item.height <= 8 ? DEFAULT_H : item.height;
-const chartAreaHeight = (h: number) =>
-  Math.max(120, ROW_HEIGHT * h + GRID_MARGIN * (h - 1) - 60);
-const isWide = (item: DashboardLayoutItem) =>
-  item.width <= 8 ? item.width >= 8 : item.width >= 10;
+// 查看态复用编辑态的网格，但只读
+const ReadonlyGridLayout = WidthProvider(RGL);
 
 const { Sider, Content } = Layout;
 
-interface LazyChartCardProps {
+interface LazyChartCardProps extends React.HTMLAttributes<HTMLDivElement> {
   onEnter: () => void;
   onExit: () => void;
   children: React.ReactNode;
-  style?: React.CSSProperties;
 }
 
-const LazyChartCard: React.FC<LazyChartCardProps> = ({ onEnter, onExit, children, style }) => {
-  const ref = useRef<HTMLDivElement>(null);
+// 作为 react-grid-layout 的直接子元素，需要转发 ref/className/style（网格项定位依赖它们）
+const LazyChartCard = React.forwardRef<HTMLDivElement, LazyChartCardProps>(function LazyChartCard(
+  { onEnter, onExit, children, ...rest },
+  forwardedRef
+) {
+  const ref = useRef<HTMLDivElement | null>(null);
   const onEnterRef = useRef(onEnter);
   const onExitRef = useRef(onExit);
   onEnterRef.current = onEnter;
   onExitRef.current = onExit;
+
+  const setRef = (node: HTMLDivElement | null) => {
+    ref.current = node;
+    if (typeof forwardedRef === 'function') forwardedRef(node);
+    else if (forwardedRef) forwardedRef.current = node;
+  };
 
   useEffect(() => {
     const el = ref.current;
@@ -60,8 +74,8 @@ const LazyChartCard: React.FC<LazyChartCardProps> = ({ onEnter, onExit, children
     return () => observer.disconnect();
   }, []);
 
-  return <div ref={ref} style={style}>{children}</div>;
-};
+  return <div ref={setRef} {...rest}>{children}</div>;
+});
 
 function parseLayout(raw: Dashboard['layout'] | string | unknown): DashboardLayoutItem[] {
   if (Array.isArray(raw)) return raw as DashboardLayoutItem[];
@@ -623,6 +637,14 @@ const DashboardsPage: React.FC = () => {
     return map;
   }, [charts]);
 
+  // 与编辑态共用同一套坐标换算，保证查看态与编辑态位置一致
+  const rglLayout = useMemo(() => toRGLLayout(parsedLayout), [parsedLayout]);
+  const rglLayoutByChart = useMemo(() => {
+    const map: Record<string, { h: number }> = {};
+    rglLayout.forEach(l => { map[l.i] = l; });
+    return map;
+  }, [rglLayout]);
+
   const extractNames = (fields: Array<{ originalName: string }> | unknown) =>
     (Array.isArray(fields) ? fields : []).map((f: { originalName: string }) => f.originalName);
 
@@ -1084,17 +1106,23 @@ const DashboardsPage: React.FC = () => {
 
         {/* 图表网格 / 空态 */}
         {selectedDashboard ? (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 12 }}>
-            {parsedLayout.length > 0 ? parsedLayout.filter(item => !(item.type === 'text' && item.position === 'top')).map((item, index) => {
+          parsedLayout.length > 0 ? (
+          <ReadonlyGridLayout
+            layout={rglLayout}
+            cols={GRID_COLS}
+            rowHeight={GRID_ROW_HEIGHT}
+            margin={GRID_MARGIN}
+            isDraggable={false}
+            isResizable={false}
+            style={{ minWidth: MIN_GRID_WIDTH }}
+          >
+            {parsedLayout.filter(item => !isTopTextItem(item)).map((item, index) => {
               if (item.type === 'text') {
                 return (
-                  <div
-                    key={item.chartId}
-                    style={{ gridColumn: isWide(item) ? 'span 2' : 'span 1', minWidth: 0 }}
-                  >
+                  <div key={item.chartId}>
                     <Card
-                      style={{ minWidth: 0, borderRadius: 'var(--radius-lg)', boxShadow: 'var(--shadow-card)' }}
-                      styles={{ body: { padding: '12px 16px' } }}
+                      style={{ height: '100%', minWidth: 0, borderRadius: 'var(--radius-lg)', boxShadow: 'var(--shadow-card)' }}
+                      styles={{ body: { padding: '12px 16px', height: '100%', overflow: 'auto' } }}
                     >
                       <RichTextView html={item.text} style={{ color: 'var(--text)' }} />
                     </Card>
@@ -1103,8 +1131,7 @@ const DashboardsPage: React.FC = () => {
               }
               const chart = chartsById[item.chartId];
               const cfg = chartConfigs[item.chartId] || {};
-              const isLarge = isWide(item);
-              const chartH = chartAreaHeight(resolveH(item));
+              const chartH = gridChartAreaHeight(rglLayoutByChart[item.chartId]?.h ?? GRID_DEFAULT_H);
               const isLoading = chartLoadingMap[item.chartId] ?? false;
               const dataRows = chartData[item.chartId] as Record<string, unknown>[] | undefined;
               const hasData = dataRows !== undefined;
@@ -1309,14 +1336,14 @@ const DashboardsPage: React.FC = () => {
               return (
                 <LazyChartCard
                   key={item.chartId}
-                  style={{ gridColumn: isLarge ? 'span 2' : 'span 1', minWidth: 0, overflow: 'hidden' }}
+                  style={{ overflow: 'hidden' }}
                   onEnter={() => handleChartEnter(item.chartId)}
                   onExit={() => handleChartExit(item.chartId)}
                 >
                   <Card
                     title={cardTitle}
-                    style={{ minWidth: 0, borderRadius: 'var(--radius-lg)', boxShadow: 'var(--shadow-card)', transition: 'box-shadow 0.2s' }}
-                    styles={{ header: { padding: '10px 16px', minHeight: 44, borderBottom: 'none' }, body: { padding: '12px 16px', overflow: 'hidden' } }}
+                    style={{ height: '100%', minWidth: 0, borderRadius: 'var(--radius-lg)', boxShadow: 'var(--shadow-card)', transition: 'box-shadow 0.2s' }}
+                    styles={{ header: { height: 40, minHeight: 40, padding: '0 12px', borderBottom: 'none' }, body: { padding: 10, overflow: 'hidden', height: 'calc(100% - 40px)' } }}
                     onMouseEnter={e => { (e.currentTarget as HTMLDivElement).style.boxShadow = 'var(--shadow-hover)'; }}
                     onMouseLeave={e => { (e.currentTarget as HTMLDivElement).style.boxShadow = 'var(--shadow-card)'; }}
                   >
@@ -1343,14 +1370,15 @@ const DashboardsPage: React.FC = () => {
                   </Card>
                 </LazyChartCard>
               );
-            }) : (
-              <div style={{ gridColumn: '1 / -1', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '60px 0', background: '#fff', borderRadius: 8 }}>
-                <InboxOutlined style={{ fontSize: 40, color: 'var(--border)', marginBottom: 12 }} />
-                <div style={{ fontSize: 14, color: 'var(--text-secondary)', marginBottom: 4 }}>暂无图表</div>
-                <div style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>请编辑看板添加图表</div>
-              </div>
-            )}
-          </div>
+            })}
+          </ReadonlyGridLayout>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '60px 0', background: '#fff', borderRadius: 8 }}>
+              <InboxOutlined style={{ fontSize: 40, color: 'var(--border)', marginBottom: 12 }} />
+              <div style={{ fontSize: 14, color: 'var(--text-secondary)', marginBottom: 4 }}>暂无图表</div>
+              <div style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>请编辑看板添加图表</div>
+            </div>
+          )
         ) : noPermission !== null ? null : loading ? (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: 320 }}>
             <Spin />

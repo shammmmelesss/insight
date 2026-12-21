@@ -11,17 +11,16 @@ import { downloadSensitiveCsv } from '../../utils/csvDownload';
 import RGL, { WidthProvider } from 'react-grid-layout/legacy';
 import 'react-grid-layout/css/styles.css';
 import 'react-resizable/css/styles.css';
-
-interface RGLLayout {
-  i: string;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  minW?: number;
-  minH?: number;
-  static?: boolean;
-}
+import {
+  GRID_COLS as COLS,
+  GRID_ROW_HEIGHT as ROW_HEIGHT,
+  GRID_MARGIN,
+  GRID_DEFAULT_W as DEFAULT_W,
+  GRID_DEFAULT_H as DEFAULT_H,
+  gridChartAreaHeight as chartAreaHeight,
+  toRGLLayout,
+  type RGLLayoutItem as RGLLayout,
+} from '../../utils/dashboardGrid';
 
 import { DashboardLayoutItem, ChartOption, FilterField } from '@shared/api.interface';
 import ChartRenderer from '../../components/ChartRenderer';
@@ -113,34 +112,6 @@ const DashboardChartBody: React.FC<DashboardChartBodyProps> = React.memo(({ char
     />
   );
 });
-
-const COLS = 12;
-const ROW_HEIGHT = 30;
-const GRID_MARGIN: [number, number] = [10, 10];
-const DEFAULT_W = 6;
-const DEFAULT_H = 10;
-
-// Total pixel height of a grid item: ROW_HEIGHT * h + MARGIN * (h - 1)
-const gridItemPixelHeight = (h: number) => ROW_HEIGHT * h + GRID_MARGIN[1] * (h - 1);
-// Chart area height = card total - header (40px) - body padding (20px)
-const chartAreaHeight = (h: number) => Math.max(120, gridItemPixelHeight(h) - 60);
-
-// Detect old layout format (width <= 8 and height <= 8 means pre-RGL format)
-const toRGLLayout = (items: DashboardLayoutItem[]): RGLLayout[] =>
-  // 置顶文本组件不参与网格布局
-  items.filter(item => !(item.type === 'text' && item.position === 'top')).map((item, index) => {
-    // 文本组件始终是新格式，跳过旧布局兼容推断
-    const isOld = item.type !== 'text' && item.width <= 8 && item.height <= 8;
-    return {
-      i: item.chartId,
-      x: isOld ? 0 : item.x,
-      y: isOld ? index * DEFAULT_H : item.y,
-      w: isOld ? (item.width >= 8 ? COLS : DEFAULT_W) : item.width,
-      h: isOld ? DEFAULT_H : item.height,
-      minW: 3,
-      minH: 4,
-    };
-  });
 
 const fromRGLLayout = (rglLayout: RGLLayout[], existing: DashboardLayoutItem[]): DashboardLayoutItem[] =>
   existing.map(item => {
